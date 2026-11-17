@@ -1,4 +1,4 @@
-// Icon action buttons for a link row, shown to admins only: Joined/Unjoined, Copy, Delete and Restore.
+// Icon action buttons for a link row, shown to admins only: Accept, Reject, Copy, Delete and Restore.
 
 const ICONS = {
   copy: [
@@ -11,17 +11,15 @@ const ICONS = {
     ["path", { d: "M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" }],
     ["path", { d: "M10 11v6M14 11v6" }],
   ],
-  joined: [ // user with a check mark
-    ["path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" }],
-    ["circle", { cx: 9, cy: 7, r: 4 }],
-    ["path", { d: "M16 11l2 2 4-4" }],
-  ],
-  unjoined: [ // user with a plus
-    ["path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" }],
-    ["circle", { cx: 9, cy: 7, r: 4 }],
-    ["path", { d: "M19 8v6M22 11h-6" }],
-  ],
   check: [["path", { d: "M20 6L9 17l-5-5" }]],
+  accept: [ // circle with a check mark
+    ["circle", { cx: 12, cy: 12, r: 10 }],
+    ["path", { d: "M8 12l3 3 5-6" }],
+  ],
+  reject: [ // circle with a cross
+    ["circle", { cx: 12, cy: 12, r: 10 }],
+    ["path", { d: "M15 9l-6 6M9 9l6 6" }],
+  ],
   restore: [ // counter-clockwise arrow
     ["path", { d: "M3 12a9 9 0 1 0 3-6.7L3 8" }],
     ["path", { d: "M3 3v5h5" }],
@@ -79,23 +77,25 @@ function copyButton(link) {
   return btn;
 }
 
-function joinedButton(link, onChange = () => {}) {
-  const label = link.joined ? "Joined — click to mark as unjoined" : "Not joined — click to mark as joined";
-  const btn = iconButton(link.joined ? "joined" : "unjoined", label, async () => {
+// Accept or Reject. Clicking the one that's already active sets the link back to pending.
+function reviewButton(link, decision, onChange) {
+  const active = link.review === decision;
+  const verb = decision === "accepted" ? "Accept" : "Reject";
+  const label = active ? `${decision === "accepted" ? "Accepted" : "Rejected"} — click to set back to pending` : verb;
+  const btn = iconButton(decision === "accepted" ? "accept" : "reject", label, async () => {
+    const review = active ? "pending" : decision;
     btn.disabled = true;
     try {
-      const updated = await api(`/api/admin/links/${link.id}/joined`, { method: link.joined ? "DELETE" : "POST" });
-      link.joined = updated.joined;
-      const row = btn.closest("tr");
-      btn.replaceWith(joinedButton(link, onChange));
-      onChange(row);
-      toast(`${link.name} marked as ${link.joined ? "joined" : "unjoined"}`, "success");
+      const updated = await api(`/api/admin/links/${link.id}/review`, { method: "POST", body: { review } });
+      Object.assign(link, updated);
+      toast(`${link.name} ${review === "pending" ? "set back to pending" : review}`, "success");
+      onChange(link);
     } catch (err) {
       btn.disabled = false;
       toast(err.message, "error");
     }
-  }, link.joined ? "on" : "");
-  btn.setAttribute("aria-pressed", link.joined ? "true" : "false");
+  }, `${decision === "accepted" ? "accept" : "reject"} ${active ? "on" : ""}`);
+  btn.setAttribute("aria-pressed", active ? "true" : "false");
   return btn;
 }
 
@@ -125,14 +125,15 @@ function restoreButton(link, onRestored) {
   }, "restore");
 }
 
-// Active links: Joined/Unjoined, Copy, Delete. Deleted links: Copy, Restore.
-function linkActions(link, { admin = false, onDeleted = () => {}, onRestored = () => {}, onJoinedChange } = {}) {
+// Active links: Accept, Reject, Copy, Delete. Deleted links: Copy, Restore.
+function linkActions(link, { admin = false, onDeleted = () => {}, onRestored = () => {}, onReviewChange = () => {} } = {}) {
   if (!admin) return null;
   if (link.removed) {
     return el("div", { class: "icon-actions" }, copyButton(link), restoreButton(link, onRestored));
   }
   return el("div", { class: "icon-actions" },
-    joinedButton(link, onJoinedChange),
+    reviewButton(link, "accepted", onReviewChange),
+    reviewButton(link, "rejected", onReviewChange),
     copyButton(link),
     deleteButton(link, onDeleted),
   );

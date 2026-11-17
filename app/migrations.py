@@ -48,9 +48,12 @@ LEGACY_LINKS_UPGRADE = [
 # Brings any earlier development version of the links table to the current columns.
 # Each statement is a no-op when the table is already up to date.
 LINKS_UPGRADES = [
-    "ALTER TABLE links ADD COLUMN IF NOT EXISTS joined BOOLEAN NOT NULL DEFAULT false",
+    "ALTER TABLE links DROP COLUMN IF EXISTS joined",
     "ALTER TABLE links DROP COLUMN IF EXISTS already_registered",
     "ALTER TABLE links DROP COLUMN IF EXISTS admin_verified",
+    "ALTER TABLE links ADD COLUMN IF NOT EXISTS review VARCHAR(16) NOT NULL DEFAULT 'pending'",
+    "ALTER TABLE links ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP WITH TIME ZONE",
+    "CREATE INDEX IF NOT EXISTS ix_links_review ON links (review)",
 ]
 
 # An interim version kept Discord's description in a separate guild_description column.

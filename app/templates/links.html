@@ -22,11 +22,12 @@
     <input type="date" name="date_to">
   </label>
   {% if user.is_admin %}
-  <label>Status
-    <select name="joined">
+  <label>Review
+    <select name="review">
       <option value="all">All</option>
-      <option value="joined">Joined</option>
-      <option value="unjoined">Unjoined</option>
+      <option value="pending">Pending</option>
+      <option value="accepted">Accepted</option>
+      <option value="rejected">Rejected</option>
     </select>
   </label>
   {% endif %}
@@ -40,13 +41,20 @@
   <button class="btn btn-ghost" type="reset">Clear</button>
 </form>
 
+{% if user.is_admin %}
+<div id="review-counts" class="review-counts" role="group" aria-label="Review counts for the current filters">
+  <button type="button" class="count-chip pending" data-review="pending" title="Show only pending links">Pending <strong data-count>–</strong></button>
+  <button type="button" class="count-chip accepted" data-review="accepted" title="Show only accepted links">Accepted <strong data-count>–</strong></button>
+  <button type="button" class="count-chip rejected" data-review="rejected" title="Show only rejected links">Rejected <strong data-count>–</strong></button>
+</div>
+{% endif %}
 <p class="muted small list-meta"><span id="result-count"></span> · <span data-timezone-note></span></p>
 <div class="card table-wrap">
   <table class="table compact" id="links-table" data-admin="{{ 'true' if user.is_admin else 'false' }}">
     <thead>
       <tr>
         <th>Server</th><th>Description</th>
-        <th class="right">Members</th><th class="right">Online</th><th>Source</th>{% if user.is_admin %}<th>Status</th>{% endif %}<th>Submitted</th>
+        <th class="right">Members</th><th class="right">Online</th><th>Source</th>{% if user.is_admin %}<th>Review</th>{% endif %}<th>Submitted</th>
         {% if user.is_admin %}<th>Submitter</th><th class="right">Actions</th>{% endif %}
       </tr>
     </thead>

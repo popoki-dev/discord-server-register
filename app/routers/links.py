@@ -3,16 +3,16 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from app import discord
 from app.database import get_db
 from app.deps import current_user
-from app.models import Link, User
+from app.models import Link, LinkReview, User
 from app.ratelimit import CHECKS_PER_USER, too_many
-from app.schemas import AdminLinkOut, InviteCheckIn, LinkIn, LinkOut, ServerInfo, Submitter
+from app.schemas import AdminLinkOut, InviteCheckIn, LinkIn, LinkOut, ReviewCounts, ServerInfo, Submitter
 
 router = APIRouter(prefix="/api/links", tags=["links"])
 
@@ -78,45 +78,69 @@ def _conflict_message(link: Link) -> str:
 def admin_link_out(link: Link) -> AdminLinkOut:
     return AdminLinkOut(
         **LinkOut.model_validate(link).model_dump(),
-        joined=link.joined,
+        review=link.review,
+        reviewed_at=link.reviewed_at,
         register_account=Submitter.model_validate(link.submitter),
     )
 
 
+class LinkFilters:
+    """The list filters, shared by the link list and the review counts so both always agree."""
+
+    def __init__(
+        self,
+        q: str | None = Query(None, max_length=100, description="Matches the server name or description"),
+        submitter_id: int | None = Query(None, description="Admins only: links submitted by this user"),
+        date_from: datetime | None = Query(None, description="Submitted at or after (ISO 8601); uses register_time"),
+        date_to: datetime | None = Query(None, description="Submitted before (ISO 8601, exclusive); uses register_time"),
+        deletion: Literal["active", "deleted", "all"] = Query("active", description="active = not deleted"),
+        user: User = Depends(current_user),
+    ):
+        if not user.is_admin and submitter_id is not None:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Only administrators can filter by submitter")
+        self.user = user
+        self.conditions = []
+        if not user.is_admin:  # regular users only ever see their own links
+            self.conditions.append(Link.register_account == user.id)
+        elif submitter_id is not None:
+            self.conditions.append(Link.register_account == submitter_id)
+        if q:
+            self.conditions.append(search_filter(q))
+        if date_from is not None:
+            self.conditions.append(Link.register_time >= date_from)
+        if date_to is not None:
+            self.conditions.append(Link.register_time < date_to)
+        if deletion != "all":
+            self.conditions.append(Link.removed.is_(deletion == "deleted"))
+
+
 @router.get("", response_model=None)
 def list_links(
-    q: str | None = Query(None, max_length=100, description="Matches the server name or description"),
-    submitter_id: int | None = Query(None, description="Admins only: links submitted by this user"),
-    date_from: datetime | None = Query(None, description="Submitted at or after (ISO 8601); uses register_time"),
-    date_to: datetime | None = Query(None, description="Submitted before (ISO 8601, exclusive); uses register_time"),
-    joined: Literal["all", "joined", "unjoined"] = Query("all", description="Admins only"),
-    deletion: Literal["active", "deleted", "all"] = Query("active", description="active = not deleted"),
+    filters: LinkFilters = Depends(),
+    review: Literal["all", "pending", "accepted", "rejected"] = Query("all", description="Admins only"),
     db: Session = Depends(get_db),
-    user: User = Depends(current_user),
 ) -> list[AdminLinkOut] | list[LinkOut]:
     """Admins see every link with its submitter; other users see only the links they submitted."""
-    query = select(Link).options(joinedload(Link.submitter)).order_by(Link.register_time.desc())
-    if user.is_admin:
-        if submitter_id is not None:
-            query = query.where(Link.register_account == submitter_id)
-    elif submitter_id is not None:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only administrators can filter by submitter")
-    elif joined != "all":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only administrators can filter by status")
-    else:
-        query = query.where(Link.register_account == user.id)
-    if q:
-        query = query.where(search_filter(q))
-    if date_from is not None:
-        query = query.where(Link.register_time >= date_from)
-    if date_to is not None:
-        query = query.where(Link.register_time < date_to)
-    if joined != "all":
-        query = query.where(Link.joined.is_(joined == "joined"))
-    if deletion != "all":
-        query = query.where(Link.removed.is_(deletion == "deleted"))
+    user = filters.user
+    if not user.is_admin and review != "all":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only administrators can filter by review")
+    query = (
+        select(Link).options(joinedload(Link.submitter)).where(*filters.conditions).order_by(Link.register_time.desc())
+    )
+    if review != "all":
+        query = query.where(Link.review == LinkReview(review))
     links = db.scalars(query)
     return [admin_link_out(link) for link in links] if user.is_admin else [_to_out(link) for link in links]
+
+
+@router.get("/review-counts")
+def review_counts(filters: LinkFilters = Depends(), db: Session = Depends(get_db)) -> ReviewCounts:
+    """Admins only: how many links are pending, accepted and rejected, under the same filters as the list."""
+    if not filters.user.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin only")
+    rows = db.execute(select(Link.review, func.count()).where(*filters.conditions).group_by(Link.review))
+    counts = {r.value: 0 for r in LinkReview} | {review.value: n for review, n in rows}
+    return ReviewCounts(**counts)
 
 
 @router.post("/check")
@@ -172,7 +196,6 @@ async def create_link(
         invite_url=info.invite_url,
         expires_at=info.expires_at,
         source=body.source,
-        joined=False,
         register_account=user.id,
         removed=False,
     )

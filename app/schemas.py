@@ -3,7 +3,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, EmailStr, Field, PlainSerializer, field_validator
 
-from app.models import UserStatus
+from app.models import LinkReview, UserStatus
 
 
 def _utc_iso(value: datetime) -> str:
@@ -144,7 +144,18 @@ class Submitter(BaseModel):
 
 
 class AdminLinkOut(LinkOut):
-    """Admin view of a link, including who submitted it and whether it has been joined."""
+    """Admin view of a link, including who submitted it and the review decision."""
 
-    joined: bool
+    review: LinkReview
+    reviewed_at: UTCDateTime | None
     register_account: Submitter
+
+
+class ReviewIn(BaseModel):
+    review: LinkReview
+
+
+class ReviewCounts(BaseModel):
+    pending: int
+    accepted: int
+    rejected: int

@@ -26,8 +26,6 @@ def test_admin_links_require_admin(client, user):
         assert client.get(path).status_code == 401
         assert user.get(path).status_code == 403
     assert user.delete("/api/admin/links/1").status_code == 403
-    assert user.post("/api/admin/links/1/joined").status_code == 403
-    assert user.delete("/api/admin/links/1/joined").status_code == 403
     assert user.post("/api/admin/links/1/restore").status_code == 403
 
 
@@ -41,7 +39,7 @@ def test_admin_list_shows_server_and_submitter_details(user, admin):
     assert (link["member_count"], link["online_count"]) == (1234, 56)
     assert link["register_account"]["full_name"] == "Uma User"
     assert link["register_account"]["email"] == "user@example.com"
-    assert link["joined"] is False
+    assert link["review"] == "pending" and "joined" not in link
     assert link["removed"] is False
 
 
@@ -95,44 +93,11 @@ def test_delete_is_soft_and_listed_with_deletion_filter(user, admin):
     assert admin.delete("/api/admin/links/999999").status_code == 404
 
 
-def test_mark_joined(user, admin):
-    link_id = add_link(user, "alpha")
-    r = admin.post(f"/api/admin/links/{link_id}/joined")
-    assert r.status_code == 200
-    assert r.json()["joined"] is True
-    assert admin.post(f"/api/admin/links/{link_id}/joined").json()["joined"] is True  # stays joined
-    r = admin.delete(f"/api/admin/links/{link_id}/joined")  # unjoin
-    assert r.status_code == 200 and r.json()["joined"] is False
-    assert admin.post(f"/api/admin/links/{link_id}/joined").json()["joined"] is True
-    [link] = admin.get("/api/links").json()
-    assert link["joined"] is True
-    with SessionLocal() as db:
-        assert db.get(Link, link_id).joined is True
-
-
-def test_mark_joined_unknown_or_removed_link(user, admin):
-    assert admin.post("/api/admin/links/999999/joined").status_code == 404
-    link_id = add_link(user, "alpha")
-    admin.delete(f"/api/admin/links/{link_id}")
-    assert admin.post(f"/api/admin/links/{link_id}/joined").status_code == 404
-    assert admin.delete(f"/api/admin/links/{link_id}/joined").status_code == 404
-
-
 def test_admin_search(user, admin):
     a = add_link(user, "alpha")
     add_link(user, "beta")
     assert ids(admin, q="alpha") == [a]
     assert ids(admin, q="%") == []
-
-
-def test_filter_by_joined_status(user, admin):
-    a = add_link(user, "alpha")
-    b = add_link(user, "beta")
-    admin.post(f"/api/admin/links/{a}/joined")
-    assert ids(admin, joined="joined") == [a]
-    assert ids(admin, joined="unjoined") == [b]
-    assert sorted(ids(admin, joined="all")) == sorted([a, b])
-    assert admin.get("/api/links", params={"joined": "maybe"}).status_code == 422
 
 
 def test_filter_by_deletion_status(user, admin):
@@ -157,13 +122,13 @@ def test_search_matches_name_or_description_only(user, admin):
 def test_all_filters_combine(user, other_user, admin):
     a = add_link(user, "alpha")
     add_link(other_user, "beta")
-    admin.post(f"/api/admin/links/{a}/joined")
+    admin.post(f"/api/admin/links/{a}/review", json={"review": "accepted"})
     uid = next(s["id"] for s in admin.get("/api/admin/submitters").json() if s["email"] == "user@example.com")
     today = datetime.now(timezone.utc)
-    params = dict(q="alpha", submitter_id=uid, joined="joined", deletion="active",
+    params = dict(q="alpha", submitter_id=uid, review="accepted", deletion="active",
                   date_from=(today - timedelta(days=1)).isoformat(), date_to=(today + timedelta(days=1)).isoformat())
     assert ids(admin, **params) == [a]
-    assert ids(admin, **{**params, "joined": "unjoined"}) == []
+    assert ids(admin, **{**params, "review": "pending"}) == []
     admin.delete(f"/api/admin/links/{a}")
     assert ids(admin, **params) == []
     assert ids(admin, **{**params, "deletion": "deleted"}) == [a]
@@ -171,13 +136,13 @@ def test_all_filters_combine(user, other_user, admin):
 
 def test_restore_deleted_link(user, admin):
     link_id = add_link(user, "alpha")
-    admin.post(f"/api/admin/links/{link_id}/joined")
+    admin.post(f"/api/admin/links/{link_id}/review", json={"review": "accepted"})
     admin.delete(f"/api/admin/links/{link_id}")
     r = admin.post(f"/api/admin/links/{link_id}/restore")
     assert r.status_code == 200
     body = r.json()
     assert body["removed"] is False
-    assert body["joined"] is True  # other fields are untouched
+    assert body["review"] == "accepted"  # other fields are untouched
     assert body["register_account"]["email"] == "user@example.com"
     assert ids(admin) == [link_id]
     assert [l["id"] for l in user.get("/api/links").json()] == [link_id]  # back in the submitter's list

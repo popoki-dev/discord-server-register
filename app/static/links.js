@@ -33,10 +33,11 @@ function serverCell(link) {
   );
 }
 
-function statusBadge(link) {
-  return link.joined
-    ? el("span", { class: "badge badge-approved", text: "Joined" })
-    : el("span", { class: "badge", text: "Unjoined" });
+const REVIEW_LABELS = { pending: "Pending", accepted: "Accepted", rejected: "Rejected" };
+
+function reviewBadge(link) {
+  const title = link.reviewed_at ? `Reviewed ${localFormat.format(new Date(link.reviewed_at))}` : "Not reviewed yet";
+  return el("span", { class: `badge badge-${link.review}`, text: REVIEW_LABELS[link.review], title });
 }
 
 function linkRow(link) {
@@ -50,8 +51,8 @@ function linkRow(link) {
     el("td", { class: "right nowrap", text: formatNumber(link.member_count) }),
     el("td", { class: "right nowrap", text: formatNumber(link.online_count) }),
     el("td", { class: "small source-cell" }, source),
-    isAdmin ? el("td", { class: "status-cell" }, statusBadge(link)) : null,
-    el("td", { class: "small nowrap" }, timeEl(link.register_time)),
+    isAdmin ? el("td", { class: "review-cell" }, reviewBadge(link)) : null,
+    el("td", { class: "small time-cell" }, timeEl(link.register_time)),
     isAdmin ? el("td", {},
       el("div", { text: link.register_account.full_name || "—" }),
       el("div", { class: "small muted", text: link.register_account.email }),
@@ -60,8 +61,8 @@ function linkRow(link) {
       admin: true,
       onDeleted: loadLinks,
       onRestored: loadLinks,
-      // Keep the Status column in step with the Joined/Unjoined toggle.
-      onJoinedChange: (row) => row.querySelector(".status-cell").replaceChildren(statusBadge(link)),
+      // Reload so the counts update and the row leaves a Review filter it no longer matches.
+      onReviewChange: loadLinks,
     })) : null,
   );
 }
@@ -80,15 +81,14 @@ function queryString() {
   if (fd.get("submitter_id")) params.set("submitter_id", fd.get("submitter_id"));
   if (fd.get("date_from")) params.set("date_from", dayStart(fd.get("date_from")));
   if (fd.get("date_to")) params.set("date_to", dayStart(fd.get("date_to"), 1)); // inclusive of the "to" day
-  if (fd.get("joined")) params.set("joined", fd.get("joined")); // admin-only filter
   params.set("deletion", fd.get("deletion"));
-  return params.toString();
+  return params;
 }
 
 function filtersAreDefault() {
   const fd = new FormData(filters);
   return !fd.get("q").trim() && !fd.get("submitter_id") && !fd.get("date_from") && !fd.get("date_to")
-    && (fd.get("joined") ?? "all") === "all" && fd.get("deletion") === "active";
+    && (fd.get("review") ?? "all") === "all" && fd.get("deletion") === "active";
 }
 
 async function loadLinks() {
@@ -98,7 +98,9 @@ async function loadLinks() {
     return;
   }
   try {
-    const links = await api(`/api/links?${queryString()}`);
+    const params = queryString();
+    if (fd.get("review")) params.set("review", fd.get("review")); // admin-only filter
+    const [links] = await Promise.all([api(`/api/links?${params}`), loadReviewCounts()]);
     tbody.replaceChildren(...links.map(linkRow));
     emptyMsg.textContent = !filtersAreDefault() ? "No links match these filters."
       : isAdmin ? "No links yet." : "You haven't submitted any links yet.";
@@ -108,6 +110,31 @@ async function loadLinks() {
     toast(err.message, "error");
   }
 }
+
+// ---------- review counts (admins) ----------
+
+const countsBar = document.getElementById("review-counts");
+
+// The counts follow every filter except Review itself, so each number is what that chip would show.
+async function loadReviewCounts() {
+  if (!countsBar) return;
+  const counts = await api(`/api/links/review-counts?${queryString()}`);
+  const current = filters.elements.review.value;
+  for (const chip of countsBar.querySelectorAll("[data-review]")) {
+    chip.querySelector("[data-count]").textContent = formatNumber(counts[chip.dataset.review]);
+    chip.classList.toggle("active", chip.dataset.review === current);
+    chip.setAttribute("aria-pressed", chip.dataset.review === current ? "true" : "false");
+  }
+}
+
+countsBar?.addEventListener("click", (e) => {
+  const chip = e.target.closest("[data-review]");
+  if (!chip) return;
+  // Clicking the active chip clears the Review filter.
+  const select = filters.elements.review;
+  select.value = select.value === chip.dataset.review ? "all" : chip.dataset.review;
+  loadLinks();
+});
 
 async function loadSubmitters() {
   const select = filters.elements.submitter_id;

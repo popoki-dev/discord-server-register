@@ -58,8 +58,8 @@ Open <http://localhost:8000>. The tables are created automatically on first star
    - add the source where the link was found, then press **Submit**
 4. **View links.** Everything happens on the one links page (`/`), which shows a table with each server's icon, name, Discord description, member and online counts, source and submission time.
    - **Regular users** see only the links they submitted themselves, and can't change them. They don't see the Status column or the Status filter.
-   - **Admins** see every link, plus the server ID, the status (Joined or Unjoined), the submitter's name and email, and an **Actions** column with three icon buttons:
-     - **Joined/Unjoined** toggles whether the server has been joined (green when joined).
+   - **Admins** see every link, plus the server ID, the review decision, the submitter's name and email, and an **Actions** column with icon buttons:
+     - **Accept** and **Reject** record the review decision (shown in the **Review** column). New links start as *Pending*; clicking the highlighted button again sets the link back to pending.
      - **Copy** copies the invite link to the clipboard.
      - **Delete** removes the link from the list. That server can't be submitted again.
      - **Restore** (shown on deleted links, next to Copy) puts a deleted link back in the list, unchanged and with its original submitter.
@@ -67,8 +67,9 @@ Open <http://localhost:8000>. The tables are created automatically on first star
      - **Server name or description** (text search)
      - **Submitter** (admins only)
      - **Submitted from / to**: the date the link was submitted to this site (stored in the database), not when the Discord server was created. Both days are inclusive.
-     - **Status** (admins only): All, Joined or Unjoined
+     - **Review** (admins only): All, Pending, Accepted or Rejected
      - **Deletion**: Not deleted (default), Deleted or All
+   - **Review counts** (admins only): above the table, the number of **Pending**, **Accepted** and **Rejected** links under the current filters (every filter except Review itself). Click a count to show only those links; click it again to show all.
 
 These invite formats are accepted: `https://discord.gg/CODE`, `https://discord.com/invite/CODE`, `https://discordapp.com/invite/CODE`, or a bare `CODE`.
 
@@ -88,18 +89,18 @@ All endpoints except login need an approved session, and all except `setup`, `me
 | POST | `/api/admin/users/{id}/approve` | Approve a user |
 | POST | `/api/admin/users/{id}/reject` | Reject a user, or revoke their access |
 | GET | `/api/admin/submitters` | Users who have submitted at least one link, for the submitter filter |
-| POST | `/api/admin/links/{id}/joined` | Mark a link's server as joined (`joined` becomes `true`) |
-| DELETE | `/api/admin/links/{id}/joined` | Mark a link's server as not joined (`joined` becomes `false`) |
+| POST | `/api/admin/links/{id}/review` | Set the review decision (`review`: `pending`, `accepted` or `rejected`). `reviewed_at` is set, or cleared for `pending`. |
 | DELETE | `/api/admin/links/{id}` | Delete a link. Its server stays blocked from being submitted again. |
 | POST | `/api/admin/links/{id}/restore` | Restore a deleted link (`removed` becomes `false`). `404` if the link isn't deleted. |
-| GET | `/api/links?q=&submitter_id=&date_from=&date_to=&joined=&deletion=` | List links. Regular users get only their own links, without submitter details; admins get every link with the submitting account (`register_account`). `q` matches the server name or description. `submitter_id` and `joined` are admin-only (`403` otherwise), and only admins get the `joined` field. `date_from`/`date_to` filter the submission time stored in the database (`register_time`), are ISO 8601, and are inclusive/exclusive. `joined` is `all` (default), `joined` or `unjoined`. `deletion` is `active` (default, not deleted), `deleted` or `all`. |
+| GET | `/api/links?q=&submitter_id=&date_from=&date_to=&review=&deletion=` | List links. Regular users get only their own links, without submitter details; admins get every link with the submitting account (`register_account`). `q` matches the server name or description. `submitter_id` and `review` are admin-only (`403` otherwise), and only admins get the `review` and `reviewed_at` fields. `date_from`/`date_to` filter the submission time stored in the database (`register_time`), are ISO 8601, and are inclusive/exclusive. `deletion` is `active` (default, not deleted), `deleted` or `all`. `review` (admin-only) is `all` (default), `pending`, `accepted` or `rejected`. |
+| GET | `/api/links/review-counts?<same filters as /api/links>` | Admins only: `{pending, accepted, rejected}` counts under those filters |
 | POST | `/api/links/check` | Look up an invite on Discord and return the server's details and `already_registered` |
 | POST | `/api/links` | Submit a link (`invite`, `source`). The invite must have been checked in this session within the last 30 minutes. Returns `409` if the server is already registered. |
 
 ## How it works
 
 - **Discord lookup.** Uses Discord's public invite endpoint, `GET https://discord.com/api/v10/invites/{code}?with_counts=true`. No bot token is needed.
-- **What's stored.** On submit, the invite is looked up on Discord again and the result is saved on the link: `guild_id`, `name`, `icon_url`, `description` (the server's own Discord description), `member_count`, `online_count`, `invite_url` and `expires_at`. The link also stores `source`, `joined` (false when submitted), `register_time`, `register_account` (the submitting user) and `removed`.
+- **What's stored.** On submit, the invite is looked up on Discord again and the result is saved on the link: `guild_id`, `name`, `icon_url`, `description` (the server's own Discord description), `member_count`, `online_count`, `invite_url` and `expires_at`. The link also stores `source`, `review` (`pending` when submitted) and `reviewed_at`, `register_time`, `register_account` (the submitting user) and `removed`.
 - **Duplicates.** Detected by `guild_id`, which has a unique constraint in the database. That constraint also catches two people submitting the same server at the same moment.
 - **Deleting and restoring.** An admin's delete only hides the link: it sets `removed` and keeps the row. Because `guild_id` stays taken, that server can't be submitted again with any invite, and Check reports that it was removed by an administrator. Restore clears `removed`, so the same row is listed again with all its original data.
 - **Check before submit.** A successful Check is recorded in the user's signed session cookie. A submission is refused unless its invite was checked by that session within the last 30 minutes. The invite is looked up on Discord again when it's submitted, so an invite that expired in between is caught.
@@ -133,7 +134,7 @@ app/
   discord.py       invite parsing and Discord lookup
   routers/
     auth.py        login, first-time setup, password change, logout, me
-    admin.py       adding users, approval, link actions (joined, delete)
+    admin.py       adding users, approval, link actions (review, delete, restore)
     links.py       check, submit, list (scoped per user)
     pages.py       HTML page routes
   templates/       Jinja2 HTML pages

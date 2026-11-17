@@ -113,6 +113,21 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 .icon-action.on, .icon-action.on:hover:not(:disabled) { color: var(--ok); border-color: var(--ok); }
 .icon-action.danger:hover:not(:disabled) { color: var(--danger); border-color: var(--danger); }
 .icon-action.restore:hover:not(:disabled) { color: var(--primary); border-color: var(--primary); }
+.icon-action.accept:hover:not(:disabled) { color: var(--ok); border-color: var(--ok); }
+.icon-action.reject:hover:not(:disabled), .icon-action.reject.on { color: var(--danger); border-color: var(--danger); }
+/* review counts */
+.review-counts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.count-chip {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit;
+}
+.count-chip strong { font-size: 1.05rem; }
+.count-chip.pending strong { color: var(--warn); }
+.count-chip.accepted strong { color: var(--ok); }
+.count-chip.rejected strong { color: var(--danger); }
+.count-chip:hover { background: var(--surface-2); }
+.count-chip.active { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
+.count-chip:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 
 /* tabs */
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
@@ -131,7 +146,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 .link-head { display: flex; align-items: center; gap: 12px; }
 .link-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .server-icon { width: 44px; height: 44px; border-radius: 50%; flex-shrink: 0; object-fit: cover; }
-.desc-cell { min-width: 200px; max-width: 380px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.desc-cell { min-width: 160px; max-width: 380px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .source-cell { min-width: 110px; max-width: 220px; overflow-wrap: break-word; word-break: break-word; }
 .server-icon.lg { width: 56px; height: 56px; }
 .server-icon.placeholder {
@@ -144,6 +159,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 .badge-pending { color: var(--warn); }
 .badge-approved { color: var(--ok); }
 .badge-rejected { color: var(--danger); }
+.badge-accepted { color: var(--ok); }
 .empty { text-align: center; padding: 40px 0; }
 
 /* modal */
@@ -191,6 +207,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--primary); o
 .server-icon.sm { width: 32px; height: 32px; font-size: .9rem; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .nowrap { white-space: nowrap; }
+/* Dates wrap after the year ("Nov 17, 2026," / "09:56 PM GMT+9") so the links table fits without scrolling. */
+.time-cell { min-width: 7.5rem; max-width: 9rem; }
 .row-deleted td { opacity: .6; }
 .row-deleted td:last-child { opacity: 1; }
 .list-meta { margin: 0 0 8px; }

@@ -72,11 +72,12 @@ def test_one_links_page_with_admin_only_extras(user, admin):
     page = user.get("/").text
     assert 'id="filters"' in page and 'name="deletion"' in page
     assert 'name="submitter_id"' not in page and ">Actions</th>" not in page and ">Submitter</th>" not in page
-    assert 'name="joined"' not in page and ">Status</th>" not in page
+    assert 'name="review"' not in page and ">Review</th>" not in page
     assert 'data-admin="false"' in page
     page = admin.get("/").text
     assert 'name="submitter_id"' in page and ">Actions</th>" in page and ">Submitter</th>" in page
-    assert 'name="joined"' in page and ">Status</th>" in page
+    assert 'name="review"' in page and ">Review</th>" in page
+    assert 'name="joined"' not in page and ">Status</th>" not in page  # the Joined status was removed
     assert 'data-admin="true"' in page
 
 

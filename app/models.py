@@ -13,6 +13,12 @@ class UserStatus(str, enum.Enum):
     rejected = "rejected"
 
 
+class LinkReview(str, enum.Enum):
+    pending = "pending"
+    accepted = "accepted"
+    rejected = "rejected"
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -57,8 +63,12 @@ class Link(Base):
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Where the submitter found the link.
     source: Mapped[str] = mapped_column(String(255))
-    # Whether the server has been joined. New submissions start as not joined.
-    joined: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # An administrator's decision on the submission. New submissions wait as pending.
+    review: Mapped[LinkReview] = mapped_column(
+        Enum(LinkReview, name="link_review", native_enum=False, length=16),
+        default=LinkReview.pending, server_default=LinkReview.pending.value, index=True,
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     register_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
     # The account that submitted the link. Kept for moderation; never exposed through the public link API.
     register_account: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)

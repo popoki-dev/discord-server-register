@@ -96,7 +96,7 @@ def test_submit_stores_everything_check_returned(user):
     assert link.expires_at is None
     assert link.description == "Alpha desc"
     assert link.source == "example.com"
-    assert link.joined is False
+    assert link.review.value == "pending"
     assert link.removed is False
     assert link.register_time is not None
     assert submitter_email == "user@example.com"
@@ -167,14 +167,14 @@ def test_users_see_only_their_own_links(user, other_user):
     assert set(links[0]) == {
         "id", "guild_id", "name", "icon_url", "description", "member_count", "online_count",
         "invite_url", "expires_at", "source", "register_time", "removed",
-    }  # no submitter details or joined status
+    }  # no submitter details or review decision
     assert [l["name"] for l in other_user.get("/api/links").json()] == ["Beta Server"]
 
 
-def test_users_cannot_filter_by_submitter_or_status(user):
+def test_users_cannot_filter_by_submitter_or_review(user):
     assert user.get("/api/links", params={"submitter_id": 1}).status_code == 403
-    assert user.get("/api/links", params={"joined": "joined"}).status_code == 403
-    assert user.get("/api/links", params={"joined": "all"}).status_code == 200
+    assert user.get("/api/links", params={"review": "accepted"}).status_code == 403
+    assert user.get("/api/links", params={"review": "all"}).status_code == 200
 
 
 def test_user_filters_apply_within_their_own_links(user, admin):
@@ -182,7 +182,7 @@ def test_user_filters_apply_within_their_own_links(user, admin):
     a = submit(user).json()["id"]
     check(user, "beta")
     b = submit(user, invite="beta").json()["id"]
-    admin.post(f"/api/admin/links/{a}/joined")
+    admin.post(f"/api/admin/links/{a}/review", json={"review": "accepted"})
     admin.delete(f"/api/admin/links/{b}")
     get = lambda **p: [l["id"] for l in user.get("/api/links", params=p).json()]
     assert get() == [a]

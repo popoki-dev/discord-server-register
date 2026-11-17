@@ -5,9 +5,9 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.database import get_db
 from app.deps import admin_user
-from app.models import Link, User, UserStatus
+from app.models import Link, LinkReview, User, UserStatus
 from app.routers.links import admin_link_out
-from app.schemas import AdminLinkOut, NewUserIn, Submitter, UserOut
+from app.schemas import AdminLinkOut, NewUserIn, ReviewIn, Submitter, UserOut
 from app.security import hash_password
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -79,25 +79,19 @@ def list_submitters(db: Session = Depends(get_db), _: User = Depends(admin_user)
     return [Submitter.model_validate(u) for u in db.scalars(query)]
 
 
-def _set_joined(link_id: int, joined: bool, db: Session) -> AdminLinkOut:
+@router.post("/links/{link_id}/review")
+def review_link(
+    link_id: int, body: ReviewIn, db: Session = Depends(get_db), _: User = Depends(admin_user)
+) -> AdminLinkOut:
+    """Accept or reject a submitted link, or set it back to pending."""
     link = db.get(Link, link_id, options=[joinedload(Link.submitter)])
     if link is None or link.removed:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found")
-    link.joined = joined
+    link.review = body.review
+    link.reviewed_at = None if body.review == LinkReview.pending else func.now()
     db.commit()
+    db.refresh(link)
     return admin_link_out(link)
-
-
-@router.post("/links/{link_id}/joined")
-def mark_joined(link_id: int, db: Session = Depends(get_db), _: User = Depends(admin_user)) -> AdminLinkOut:
-    """Mark the link's server as joined."""
-    return _set_joined(link_id, True, db)
-
-
-@router.delete("/links/{link_id}/joined")
-def mark_unjoined(link_id: int, db: Session = Depends(get_db), _: User = Depends(admin_user)) -> AdminLinkOut:
-    """Mark the link's server as not joined."""
-    return _set_joined(link_id, False, db)
 
 
 @router.delete("/links/{link_id}", status_code=status.HTTP_204_NO_CONTENT)
