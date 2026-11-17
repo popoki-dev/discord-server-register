@@ -7,8 +7,10 @@ from app.database import get_db
 from app.deps import admin_user
 from app.models import Link, LinkReview, User, UserStatus
 from app.routers.links import admin_link_out
-from app.schemas import AdminLinkOut, NewUserIn, ReviewIn, Submitter, UserOut
+from app.ratelimit import LOGIN_FAILURES_PER_EMAIL
+from app.schemas import AdminLinkOut, NewUserIn, PasswordResetIn, ReviewIn, Submitter, UserOut
 from app.security import hash_password
+from app.sessions import revoke_sessions
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -67,6 +69,26 @@ def approve_user(user_id: int, db: Session = Depends(get_db), admin: User = Depe
 @router.post("/users/{user_id}/reject")
 def reject_user(user_id: int, db: Session = Depends(get_db), admin: User = Depends(admin_user)) -> UserOut:
     return _set_status(user_id, UserStatus.rejected, admin, db)
+
+
+@router.post("/users/{user_id}/password")
+def reset_password(
+    user_id: int, body: PasswordResetIn, db: Session = Depends(get_db), admin: User = Depends(admin_user)
+) -> UserOut:
+    """Set a temporary password for a user who forgot theirs. They're signed out everywhere and must
+    choose a new password at their next sign-in."""
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    if user.id == admin.id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Change your own password from your account page")
+    user.password_hash = hash_password(body.password)
+    user.must_change_password = True
+    user.reset_requested_at = None
+    revoke_sessions(user, db)  # commits
+    LOGIN_FAILURES_PER_EMAIL.clear(user.email)  # a locked-out user can sign in with the new password
+    db.refresh(user)
+    return UserOut.model_validate(user)
 
 
 # ---------------------------------------------------------------- link management

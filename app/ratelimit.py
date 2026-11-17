@@ -52,6 +52,10 @@ class RateLimiter:
             events.append(now)
             return 0
 
+    def clear(self, key: str) -> None:
+        with self._lock:
+            self._events.pop(key, None)
+
     def reset(self) -> None:
         with self._lock:
             self._events.clear()
@@ -80,4 +84,7 @@ LOGIN_FAILURES_PER_IP = RateLimiter(limit=30, window_seconds=15 * 60)
 # Discord lookups per user, so one account can't get this server rate-limited by Discord.
 CHECKS_PER_USER = RateLimiter(limit=20, window_seconds=60)
 
-ALL_LIMITERS = (LOGIN_FAILURES_PER_EMAIL, LOGIN_FAILURES_PER_IP, CHECKS_PER_USER)
+# "Forgot password" requests per address, so the form can't be used to flood the admins' list.
+RESET_REQUESTS_PER_IP = RateLimiter(limit=5, window_seconds=15 * 60)
+
+ALL_LIMITERS = (LOGIN_FAILURES_PER_EMAIL, LOGIN_FAILURES_PER_IP, CHECKS_PER_USER, RESET_REQUESTS_PER_IP)

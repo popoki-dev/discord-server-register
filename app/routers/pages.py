@@ -75,6 +75,13 @@ def login_page(request: Request, db: Session = Depends(get_db)):
     return templates.TemplateResponse(request, "login.html", {"user": None, "page": "login"})
 
 
+@router.get("/forgot-password")
+def forgot_password_page(request: Request, db: Session = Depends(get_db)):
+    if session_user(request, db):
+        return RedirectResponse("/", status_code=303)
+    return templates.TemplateResponse(request, "forgot_password.html", {"user": None, "page": "forgot"})
+
+
 @router.get("/account")
 def account_page(request: Request, db: Session = Depends(get_db)):
     user = session_user(request, db)

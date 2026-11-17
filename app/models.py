@@ -35,13 +35,17 @@ class User(Base):
     # Stored in the session cookie at login. Logging out increments it, which invalidates every
     # cookie issued before, including copies on other devices or stolen ones.
     session_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Set when an administrator resets the password: the user must choose a new one at next sign-in.
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # When the user last asked for a reset from the sign-in page, until an administrator resets it.
+    reset_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     links: Mapped[list["Link"]] = relationship(back_populates="submitter")
 
     @property
     def needs_setup(self) -> bool:
-        """Accounts created by an administrator have no name until the user signs in and sets one."""
-        return not self.full_name
+        """True for a new account with no name yet, or after an administrator reset the password."""
+        return not self.full_name or self.must_change_password
 
 
 class Link(Base):

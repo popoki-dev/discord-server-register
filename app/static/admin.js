@@ -1,14 +1,22 @@
 const body = document.getElementById("users-body");
 const emptyMsg = document.getElementById("users-empty");
 const tabs = document.querySelectorAll("#status-tabs .tab");
+const myId = Number(document.getElementById("users-table").dataset.me);
 let currentStatus = "";
 
 function statusBadge(status) {
   return el("span", { class: `badge badge-${status}`, text: status });
 }
 
+function resetButton(user) {
+  return el("button", { class: "btn btn-sm", type: "button", text: "Reset password", onclick: () => openReset(user) });
+}
+
 function actionButtons(user) {
-  if (user.is_admin) return el("span", { class: "muted small", text: "Administrator" });
+  if (user.id === myId) return el("span", { class: "muted small", text: "You" });
+  if (user.is_admin) {
+    return el("div", { class: "actions" }, el("span", { class: "muted small", text: "Administrator" }), resetButton(user));
+  }
   const wrap = el("div", { class: "actions" });
   if (user.status !== "approved") {
     wrap.append(el("button", { class: "btn btn-sm btn-primary", type: "button", text: "Approve", onclick: () => setStatus(user, "approve") }));
@@ -16,6 +24,7 @@ function actionButtons(user) {
   if (user.status !== "rejected") {
     wrap.append(el("button", { class: "btn btn-sm btn-danger", type: "button", text: "Reject", onclick: () => setStatus(user, "reject") }));
   }
+  if (user.status === "approved") wrap.append(resetButton(user));
   return wrap;
 }
 
@@ -39,15 +48,26 @@ async function loadCounts() {
   }
 }
 
+function nameCell(u) {
+  const cell = [u.full_name || el("span", { class: "muted", text: "Not set up yet" })];
+  if (u.full_name && u.needs_setup) cell.push(" ", el("span", { class: "badge badge-pending", text: "temporary password" }));
+  if (u.reset_requested_at) {
+    const badge = el("span", { class: "badge badge-rejected", text: "reset requested" });
+    badge.title = `Asked for a password reset on ${new Date(u.reset_requested_at).toLocaleString()}`;
+    cell.push(" ", badge);
+  }
+  return el("span", {}, ...cell);
+}
+
 async function loadUsers() {
   const qs = currentStatus ? `?status=${currentStatus}` : "";
   const users = await api(`/api/admin/users${qs}`);
   body.replaceChildren(...users.map((u) => el("tr", {},
-    el("td", {}, u.needs_setup ? el("span", { class: "muted", text: "Not signed in yet" }) : u.full_name),
+    el("td", {}, nameCell(u)),
     el("td", { text: u.email }),
     el("td", {}, statusBadge(u.status)),
-    el("td", { class: "small nowrap" }, timeEl(u.created_at)),
-    el("td", { class: "small nowrap" }, timeEl(u.reviewed_at)),
+    el("td", { class: "small time-cell" }, timeEl(u.created_at)),
+    el("td", { class: "small time-cell" }, timeEl(u.reviewed_at)),
     el("td", { class: "right" }, actionButtons(u)),
   )));
   emptyMsg.hidden = users.length > 0;
@@ -93,6 +113,42 @@ addForm.addEventListener("submit", async (e) => {
     refresh();
   } catch (err) {
     showFormMessage(addForm, ".form-error", err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ---------- reset password ----------
+const resetModal = document.getElementById("reset-modal");
+const resetForm = document.getElementById("reset-form");
+let resetTarget = null;
+
+function openReset(user) {
+  resetTarget = user;
+  resetForm.reset();
+  showFormMessage(resetForm, ".form-error", "");
+  document.getElementById("reset-email").textContent = user.email;
+  resetModal.showModal();
+}
+resetModal.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", () => resetModal.close()));
+
+resetForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  showFormMessage(resetForm, ".form-error", "");
+  const fd = new FormData(resetForm);
+  if (fd.get("password") !== fd.get("confirm")) {
+    showFormMessage(resetForm, ".form-error", "Passwords do not match.");
+    return;
+  }
+  const btn = resetForm.querySelector("button[type=submit]");
+  btn.disabled = true;
+  try {
+    await api(`/api/admin/users/${resetTarget.id}/password`, { method: "POST", body: { password: fd.get("password") } });
+    resetModal.close();
+    toast(`Password reset for ${resetTarget.email}. Give them the temporary password.`, "success");
+    refresh();
+  } catch (err) {
+    showFormMessage(resetForm, ".form-error", err.message);
   } finally {
     btn.disabled = false;
   }

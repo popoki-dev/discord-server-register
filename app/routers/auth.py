@@ -1,12 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.deps import current_user, signed_in_user
 from app.models import User, UserStatus
-from app.ratelimit import LOGIN_FAILURES_PER_EMAIL, LOGIN_FAILURES_PER_IP, client_ip, too_many
-from app.schemas import Credentials, PasswordChangeIn, SetupIn, UserOut
+from app.ratelimit import (
+    LOGIN_FAILURES_PER_EMAIL, LOGIN_FAILURES_PER_IP, RESET_REQUESTS_PER_IP, client_ip, too_many,
+)
+from app.schemas import Credentials, ForgotPasswordIn, PasswordChangeIn, SetupIn, UserOut
 from app.security import DUMMY_HASH, hash_password, verify_password
 from app.sessions import revoke_sessions, session_account, start_session
 
@@ -35,18 +37,40 @@ def login(body: Credentials, request: Request, db: Session = Depends(get_db)) ->
 
 @router.post("/setup")
 def setup(body: SetupIn, request: Request, db: Session = Depends(get_db), user: User = Depends(signed_in_user)) -> UserOut:
-    """First sign-in: set your name and replace the password the administrator gave you."""
-    # Only allowed once, so it can't be used to change a password without knowing the current one.
+    """First sign-in, or the sign-in after an administrator reset your password: set your name and
+    replace the password the administrator gave you."""
+    # Only allowed while setup is due, so it can't be used to change a password without knowing the current one.
     if not user.needs_setup:
         raise HTTPException(status.HTTP_409_CONFLICT, "Your account is already set up")
     if verify_password(body.password, user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose a new password, not the one you were given")
     user.full_name = body.full_name
     user.password_hash = hash_password(body.password)
+    user.must_change_password = False
+    user.reset_requested_at = None
     # Sign out every other session that used the first password, then keep this one signed in.
     revoke_sessions(user, db)
     start_session(request, user)
     return UserOut.model_validate(user)
+
+
+FORGOT_REPLY = {
+    "message": "If an account exists for that email, an administrator has been asked to reset its password. "
+               "They will give you a temporary password."
+}
+
+
+@router.post("/forgot-password")
+def forgot_password(body: ForgotPasswordIn, request: Request, db: Session = Depends(get_db)) -> dict:
+    """Ask an administrator to reset your password. The reply is the same whether or not the account
+    exists, so this can't be used to find out who has one."""
+    if wait := RESET_REQUESTS_PER_IP.hit(client_ip(request)):
+        raise too_many(wait, "password reset requests")
+    user = db.scalar(select(User).where(User.email == body.email))
+    if user is not None and user.status == UserStatus.approved and user.reset_requested_at is None:
+        user.reset_requested_at = func.now()
+        db.commit()
+    return FORGOT_REPLY
 
 
 @router.post("/password")

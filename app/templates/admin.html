@@ -15,7 +15,7 @@
 
 <p class="muted small list-meta" data-timezone-note></p>
 <div class="card table-wrap">
-  <table class="table">
+  <table class="table" id="users-table" data-me="{{ user.id }}">
     <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Created</th><th>Reviewed</th><th class="right">Actions</th></tr></thead>
     <tbody id="users-body"></tbody>
   </table>
@@ -36,6 +36,24 @@
     <div class="modal-actions">
       <button class="btn btn-ghost" type="button" data-close>Cancel</button>
       <button class="btn btn-primary" type="submit">Add user</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="reset-modal" class="modal">
+  <form id="reset-form" class="stack" method="dialog">
+    <div class="modal-head">
+      <h2>Reset password</h2>
+      <button class="btn btn-ghost icon-btn" type="button" data-close aria-label="Close">✕</button>
+    </div>
+    <p class="muted">Set a temporary password for <strong id="reset-email"></strong>. They're signed out everywhere and must choose a new password when they next sign in.</p>
+    <label>Temporary password<input type="password" name="password" autocomplete="new-password" minlength="8" required>
+      <small class="muted">At least 8 characters. Give it to the user yourself.</small></label>
+    <label>Confirm password<input type="password" name="confirm" autocomplete="new-password" minlength="8" required></label>
+    <p class="form-error" hidden></p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" type="button" data-close>Cancel</button>
+      <button class="btn btn-primary" type="submit">Reset password</button>
     </div>
   </form>
 </dialog>

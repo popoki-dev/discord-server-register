@@ -49,9 +49,10 @@ Open <http://localhost:8000>. The tables are created automatically on first star
 
 ## Usage
 
-1. **Add a user.** Sign in as the admin, open **User management** (`/admin`) and click **+ Add user**. Enter the user's email and a password (at least 8 characters), then give both to the user. Until they sign in, their name shows as *Not signed in yet*. **Reject** revokes a user's access immediately; **Approve** gives it back.
+1. **Add a user.** Sign in as the admin, open **User management** (`/admin`) and click **+ Add user**. Enter the user's email and a password (at least 8 characters), then give both to the user. Until they sign in, their name shows as *Not set up yet*. **Reject** revokes a user's access immediately; **Approve** gives it back.
 2. **First sign-in.** The user signs in with that email and password. Because their name is still empty, they're taken to **Set up your account** first, where they enter their full name and choose a new password. Nothing else is available until that's done. Afterwards the admin's password no longer works.
    - To change it later, click your email in the top bar to open **Change password** (`/account`). Enter the current password and the new one; your other devices are signed out.
+   - **Forgot password.** There's no email sending, so resets go through an administrator. On the sign-in page, click **Forgot password?** and enter your email. The reply is the same whether or not the account exists. The admin sees a *Reset requested* badge next to your name in **User management**. They click **Reset password**, set a temporary password and give it to you. Their reset signs you out everywhere and clears any sign-in lockout. When you sign in with the temporary password, you're taken to **Choose a new password** first. Until you finish that, the admin's list shows *Temporary password* next to your name. Admins can reset any account except their own. If the only admin forgets their password, another admin must reset it.
 3. **Submit links.** Users click **+ Submit link** on the links page, then:
    - paste an invite link
    - press **Check** to fetch and preview the server's details (Submit stays disabled until the check passes, and the server refuses unchecked invites too)
@@ -81,9 +82,11 @@ All endpoints except login need an approved session, and all except `setup`, `me
 |---|---|---|
 | POST | `/api/auth/login` | Sign in. Pending or rejected users get `403`. |
 | POST | `/api/auth/logout` | Sign out |
-| POST | `/api/auth/setup` | First sign-in only: set `full_name` and a new `password` (must differ from the one the admin set). Signs out other sessions. `409` once the account is set up. |
+| POST | `/api/auth/setup` | First sign-in, or the sign-in after an admin reset: set `full_name` and a new `password` (must differ from the one the admin set). Signs out other sessions. `409` once the account is set up. |
+| POST | `/api/auth/forgot-password` | Ask an admin to reset the password for `email`. Always the same reply; 5 requests per IP per 15 minutes. |
 | POST | `/api/auth/password` | Change your own password (`current_password`, `new_password`). Wrong current passwords count as failed sign-ins and are rate-limited the same way. Signs out your other sessions. |
 | GET | `/api/auth/me` | The current user, including `needs_setup` |
+| POST | `/api/admin/users/{id}/password` | Set a temporary `password` for another user. Signs them out everywhere, clears their sign-in lockout and makes them choose a new password at next sign-in. |
 | POST | `/api/admin/users` | Add a user (`email`, `password`). The account is approved, has no name yet and must finish setup on first sign-in. `409` if the email is taken. |
 | GET | `/api/admin/users?status=pending` | List users, optionally filtered by `pending`, `approved` or `rejected` |
 | POST | `/api/admin/users/{id}/approve` | Approve a user |
@@ -133,7 +136,7 @@ app/
   deps.py          current-user and admin dependencies
   discord.py       invite parsing and Discord lookup
   routers/
-    auth.py        login, first-time setup, password change, logout, me
+    auth.py        login, first-time setup, forgot password, password change, logout, me
     admin.py       adding users, approval, link actions (review, delete, restore)
     links.py       check, submit, list (scoped per user)
     pages.py       HTML page routes

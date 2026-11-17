@@ -61,6 +61,26 @@ class SetupIn(BaseModel):
         return v
 
 
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: str) -> str:
+        return v.strip().lower()
+
+
+class PasswordResetIn(BaseModel):
+    """A temporary password an administrator sets; the user replaces it at next sign-in."""
+
+    password: str = Field(min_length=8)
+
+    @field_validator("password")
+    @classmethod
+    def bcrypt_limit(cls, v: str) -> str:
+        return _bcrypt_limit(v)
+
+
 class PasswordChangeIn(BaseModel):
     current_password: str = Field(min_length=1, max_length=200)
     new_password: str = Field(min_length=8)
@@ -77,8 +97,10 @@ class UserOut(BaseModel):
     full_name: str
     status: UserStatus
     is_admin: bool
-    # True until the user has set their name and their own password on first sign-in.
+    # True until the user has set their name and their own password on first sign-in, and again
+    # after an administrator resets the password.
     needs_setup: bool
+    reset_requested_at: UTCDateTime | None
     created_at: UTCDateTime
     reviewed_at: UTCDateTime | None
 
